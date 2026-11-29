@@ -3,7 +3,7 @@ name: RefundFlow CI
 on:
   pull_request:
   push:
-    branches: [main, dev]
+    branches: [main]
   workflow_dispatch:
   workflow_call:
 
