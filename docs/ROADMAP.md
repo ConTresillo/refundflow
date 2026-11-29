@@ -103,7 +103,7 @@ Each phase ends with a locally runnable demo. Design or library-selection spikes
 - `tests/test_decision_workbook.py` (2), `tests/test_mcp_tools.py` (7) — 24 behavior-focused tests covering proposal determinism, empty-evidence and fail-closed warnings, interrupt/resume approve/deny, terminal replay, budget deadlines, wrong-tenant/wrong-role approver denial, and ACL-change-at-resume fail-closed.
 
 **Current active slice (revision freshness — tracked source readout):** delivered and verified on `dev`
-- [x] test-first revision freshness readout for the externally monitored source `refundflow-opportunity`, in response to a monitored-source revision read-out change). Pinned the focused readout readback regression tests to the freshest observed revision `845bd6b008850ccf`.
+- [x] test-first revision freshness readout for the externally monitored source `refundflow-opportunity`, in response to a monitored-source revision read-out change). Pinned the focused readout readback regression tests to the freshest observed revision `dab090606682af60`.
 
 **P7a — immutable evidence and operations (audit/read-model, redacted timeline UI):** delivered and verified on `dev` (decision 0056; 9 audit tests, command_id idempotency, append-only triggers, redacted timeline UI, and web UI showing the redacted timeline).
 
