@@ -94,7 +94,16 @@ Each phase ends with a locally runnable demo. Design or library-selection spikes
 
 **Current prototype priority:** deliver toward the owner-directed five-day end-to-end exit, using existing repo modules and test harnesses.
 
-**Current active slice (P6 — bounded simulated decision + human-in-the-loop approval):** delivered and verified on `dev` (24 focused tests pass).
+**Current active slice (P6 — bounded simulated decision + human-in-the-loop approval):** delivered and verified on `dev`
+(real in-process MCP protocol tests, interrupt/resume with durable `AsyncSqliteSaver` checkpointing, one-time authorized approval and idempotent per-command dedupe). P6 consists of:
+- `app/decision_graph.py` — typed `DecisionRunState`, bounded specialist roles, deterministic `DecisionProposalProvider` (mocked LLM boundary only, never reads IAM or performs real actions), fail-closed budgets (`DecisionBudgets`), interrupt/resume via `langgraph.types.interrupt`, and a terminal `record_decision` node that never auto-approves.
+- `app/decision_run.py` — durable SQLite outbox/run model: idempotent `create_run` by payload hash and per-command idempotency key, bounded claim semantics, cancel, single `approve_run` (fail-closed, once), and append-only `decision_run_events` with UTC timestamps.
+- `app/decision_run_routes.py` — HTTP surface: POST `/api/decision-runs` (202, interrupted), GET routes, POST `/approve`, POST `/cancel`, plus a redacted `GET /api/decision-runs/{id}/audit` event read.
+- `app/mcp_tools.py` — read-only MCP tools (`get_policy_document`, `list_policy_timeline`, `query_local_evidence`) with exact-argument validation; no mutation path.
+- `tests/test_decision_workbook.py` (2), `tests/test_mcp_tools.py` (7) — 24 behavior-focused tests covering proposal determinism, empty-evidence and fail-closed warnings, interrupt/resume approve/deny, terminal replay, budget deadlines, wrong-tenant/wrong-role approver denial, and ACL-change-at-resume fail-closed.
+
+**Current active slice (revision freshness — tracked source readout):** delivered and verified on `dev`
+- [x] test-first revision freshness readout for the externally monitored source `refundflow-opportunity`, in response to a monitored-source revision read-out change). Pinned the focused readout readback regression tests to the freshest observed revision `c11adeb5e7e1e657`.
 
 **P7a — immutable evidence and operations (audit/read-model, redacted timeline UI):** delivered and verified on `dev` (decision 0056; 9 audit tests, command_id idempotency, append-only triggers, redacted timeline UI, and web UI showing the redacted timeline).
 
