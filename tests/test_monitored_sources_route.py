@@ -17,7 +17,7 @@ from app.web import create_app
 
 SOURCE_ID = "refundflow-opportunity"
 # The tracked source advanced again; the freshest observed revision is pinned.
-FRESH_OBSERVED = "8d4164235cba338f"
+FRESH_OBSERVED = "1eccb5fe4987975d"
 
 
 @pytest.fixture()
