@@ -103,13 +103,13 @@ Each phase ends with a locally runnable demo. Design or library-selection spikes
 - `tests/test_decision_workbook.py` (2), `tests/test_mcp_tools.py` (7) — 24 behavior-focused tests covering proposal determinism, empty-evidence and fail-closed warnings, interrupt/resume approve/deny, terminal replay, budget deadlines, wrong-tenant/wrong-role approver denial, and ACL-change-at-resume fail-closed.
 
 **Current active slice (revision freshness — tracked source readout):** delivered and verified on `dev`
-- [x] test-first revision freshness readout for the externally monitored source `refundflow-opportunity`, in response to a monitored-source revision read-out change). Pinned the focused readout readback regression tests to the freshest observed revision `c11adeb5e7e1e657`.
+- [x] test-first revision freshness readout for the externally monitored source `refundflow-opportunity`, in response to a monitored-source revision read-out change). Pinned the focused readout readback regression tests to the freshest observed revision `845bd6b008850ccf`.
 
 **P7a — immutable evidence and operations (audit/read-model, redacted timeline UI):** delivered and verified on `dev` (decision 0056; 9 audit tests, command_id idempotency, append-only triggers, redacted timeline UI, and web UI showing the redacted timeline).
 
 **Current active slice (P7b — redacted observability / failure-resilience spine):** delivered and verified on `main` via PR #8 (squash merged). Verified work: `app/observability.py` run report now carries live per-process counters (`event_counter()`), so the run report carries honest local measurements rather than invented targets; `tests/test_observability_recovery.py` is an 8-focussed regression suite (4 classes: TestSqliteBusyFailClosed, TestWorkerKillRestore, TestDiskFailureInjection, TestRunReportMeasuredBaseline) proving SQLite busy/fail-closed, worker-kill/restore, disk-failure injection, and a measured run-report baseline. `docs/architecture/observability.md` remains the spec and `tests/test_observability.py` covers correlation IDs, redaction, and the run report.
 
-Full suite (all suites): 219 passed, EXIT=0; `ruff check app tests` clear on touched paths; `compileall` and `pip check` clear; `git diff --check` clean.
+Full suite (all suites): 250 passed, 0 failed, EXIT=0; `ruff check app tests` clear on touched paths; `compileall` and `pip check` clear; `git diff --check` clean.
 
 **Next:** D2 corpus-mutation gold tests complete (`main`, PR #13). Remaining open work is the broader roadmap: bounded async evidence queue + worker/checkpointing, semantic cache correctness/invalidation, and the evaluation matrix.
 
