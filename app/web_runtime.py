@@ -1,3 +1,4 @@
+import asyncio
 import html
 import ipaddress
 import os
@@ -335,31 +336,7 @@ p[role="alert"]{background:#fff4d2;padding:.75rem;border-radius:8px}
         return HTMLResponse(body, headers={"Cache-Control": "no-store"})
 
     if policy_service is not None:
-        from app.evidence_queue import EvidenceQueue
-        from app.evidence_run import EvidenceRunRepository
-        from app.policy_run_routes import register_evidence_run_routes
-
-        evidence_repository = EvidenceRunRepository(policy_service._database)
-        # The async LangGraph evidence run is wired at startup behind an async
-        # SQLite checkpointer (AsyncSqliteSaver); it is created here with a
-        # deferred runner that is assigned on startup, after the event loop is up.
-        evidence_queue = EvidenceQueue(evidence_repository, runner=None)
-        app.state.evidence_repository = evidence_repository
-        app.state.evidence_queue = evidence_queue
-        register_evidence_run_routes(
-            app,
-            policy_service,
-            evidence_queue,
-            current_identity=current_identity,
-            request_session=request_session,
-            require_same_origin=require_same_origin,
-            require_csrf=require_csrf,
-        )
-    else:
-        evidence_queue = None
-        app.state.evidence_queue = None
-
-    if policy_service is not None:
+        app.state.evidence_worker_task = None
         async def _startup_evidence_run() -> None:
             import aiosqlite
             from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -374,6 +351,7 @@ p[role="alert"]{background:#fff4d2;padding:.75rem;border-radius:8px}
             graph = build_evidence_graph(
                 retriever=policy_service._retriever,
                 scope=build_evidence_scope(policy_service),
+                repository=evidence_repository,
                 checkpointer=checkpointer,
             )
             evidence_runner = EvidenceRunner(
@@ -388,10 +366,30 @@ p[role="alert"]{background:#fff4d2;padding:.75rem;border-radius:8px}
             app.state.evidence_runner = evidence_runner
             app.state.evidence_queue = evidence_queue
             app.state.evidence_conn = conn
+            # The development UI submits durable evidence runs. Keep the local
+            # single-process demo turnkey; explicit opt-out is useful for tests.
+            if dev_enabled and os.getenv("REFUNDFLOW_EVIDENCE_WORKER", "1") == "1":
+                # The supported local demo runs one Uvicorn process. Recover work
+                # left in-flight by a stopped process before polling the outbox.
+                evidence_repository.requeue_stale(stale_after_seconds=0)
+                app.state.evidence_worker_task = asyncio.create_task(
+                    evidence_queue.run_forever(), name="refundflow-evidence-worker"
+                )
 
         async def _shutdown_evidence_run() -> None:
+            worker_task = app.state.evidence_worker_task
+            if worker_task is not None:
+                worker_task.cancel()
+                try:
+                    await worker_task
+                except asyncio.CancelledError:
+                    pass
+                app.state.evidence_worker_task = None
             conn = app.state.evidence_conn
             if conn is not None:
+                # A cancelled async graph may leave an outbox row in running;
+                # restore it before closing the shared checkpoint connection.
+                evidence_repository.requeue_stale(stale_after_seconds=0)
                 await conn.close()
                 app.state.evidence_conn = None
 
@@ -546,8 +544,24 @@ p[role="alert"]{background:#fff4d2;padding:.75rem;border-radius:8px}
                 {"status": "not_ready", "identity_mode": "unconfigured"},
                 status_code=503,
             )
+        worker_task = getattr(app.state, "evidence_worker_task", None)
+        if policy_service is not None and (
+            worker_task is None or worker_task.done()
+        ):
+            return JSONResponse(
+                {
+                    "status": "not_ready",
+                    "identity_mode": "development-simulated",
+                    "evidence_worker": "disabled",
+                },
+                status_code=503,
+            )
         return JSONResponse(
-            {"status": "ready", "identity_mode": "development-simulated"}
+            {
+                "status": "ready",
+                "identity_mode": "development-simulated",
+                "evidence_worker": "running" if worker_task is not None else "not_required",
+            }
         )
 
     if policy_service is not None:

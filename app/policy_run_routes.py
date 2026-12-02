@@ -67,6 +67,9 @@ def register_evidence_run_routes(
         payload: EvidenceRunPayload,
         x_csrf_token: Annotated[str | None, Header()] = None,
     ) -> JSONResponse:
+        worker_task = getattr(request.app.state, "evidence_worker_task", None)
+        if queue._runner is None or worker_task is None or worker_task.done():
+            raise HTTPException(status_code=503, detail="Evidence worker is not configured")
         identity = current_identity(request)
         require_same_origin(request)
         require_csrf(request_session(request), x_csrf_token)

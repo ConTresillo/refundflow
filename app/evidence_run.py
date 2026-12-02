@@ -196,6 +196,8 @@ class EvidenceRunRepository:
     ) -> str:
         """Insert one outbox row. Idempotent on an explicit or payload-derived key."""
         now = now or _now_iso()
+        if max_retries < 0 or max_retries > 100:
+            raise ValueError("max_retries must be between 0 and 100")
         if idempotency_key is None:
             idempotency_key = self._payload_idempotency_key(
                 tenant_id=tenant_id,
@@ -222,8 +224,8 @@ class EvidenceRunRepository:
                     INSERT INTO evidence_runs
                         (run_id, tenant_id, actor_subject_id, query, departments_json,
                          policy_ids_json, as_of, evidence_mode, answer_cache,
-                         idempotency_key, status, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)
+                         idempotency_key, status, max_retries, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
                     """,
                     (
                         run_id,
@@ -236,6 +238,7 @@ class EvidenceRunRepository:
                         evidence_mode,
                         answer_cache,
                         idempotency_key,
+                        max_retries,
                         now,
                     ),
                 )
@@ -299,19 +302,23 @@ class EvidenceRunRepository:
                     connection.commit()
                     return None
                 run_id = pending["run_id"]
-                connection.execute(
+                cursor = connection.execute(
                     """
                     UPDATE evidence_runs
                     SET status = 'running', started_at = ?, claimed_at = ?
-                    WHERE run_id = ?
+                    WHERE run_id = ? AND status = 'queued'
                     """,
                     (_now_iso(), _now_iso(), run_id),
                 )
-                connection.commit()
-                return connection.execute(
-                    "SELECT * FROM evidence_runs WHERE status = 'running' "
-                    "ORDER BY started_at DESC, run_id DESC LIMIT 1"
+                if cursor.rowcount != 1:
+                    connection.rollback()
+                    return None
+                claimed = connection.execute(
+                    "SELECT * FROM evidence_runs WHERE run_id = ? AND status = 'running'",
+                    (run_id,),
                 ).fetchone()
+                connection.commit()
+                return claimed
             except BaseException:
                 connection.rollback()
                 raise
@@ -455,6 +462,20 @@ class EvidenceRunRepository:
             except BaseException:
                 connection.rollback()
                 raise
+
+    def release_claim(self, run_id: str) -> bool:
+        """Return one claimed run to the outbox after an interrupted worker attempt."""
+        with closing(self._connect()) as connection:
+            cursor = connection.execute(
+                """
+                UPDATE evidence_runs
+                SET status = 'queued', started_at = NULL, claimed_at = NULL
+                WHERE run_id = ? AND status = 'running'
+                """,
+                (run_id,),
+            )
+            connection.commit()
+            return cursor.rowcount == 1
 
     def requeue_stale(self, *, stale_after_seconds: float = 0.0) -> int:
         """CRASH RECOVERY: requeue runs left 'running' with no outcome.

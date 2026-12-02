@@ -19,6 +19,8 @@ set REFUNDFLOW_ENV=development
 
 The app defaults to `REFUNDFLOW_ENV=production`; the demo mode must be enabled explicitly. The development launcher binds to loopback and disables Uvicorn proxy-header rewriting. The app rejects non-loopback peers and standard forwarded-IP/host/proto headers; login/logout require a CSRF token and a matching `Origin` header (missing or mismatched origins are rejected). **Do not run behind a reverse proxy, tunnel, or multi-worker server**; the simulator cannot establish a trusted client address through an intermediary.
 
+The demo launcher also enables the durable local evidence worker. Evidence runs submitted through the UI are processed from the SQLite outbox and recover in-flight rows after a normal process restart. To run the UI without the worker for development, set `REFUNDFLOW_EVIDENCE_WORKER=0` before starting the app; readiness reports not ready and evidence-run submissions return 503 while it is disabled. This remains a single-process local simulation, not a production worker deployment.
+
 ## Run the Policy Change Lab (optional)
 
 The lab is a separate, explicitly enabled development feature. It modifies only a local synthetic policy workspace and its SQLite catalog/index. The selected seeded identity is a simulator—not real authentication or authorization. Run this from the repository root:

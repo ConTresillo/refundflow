@@ -27,19 +27,23 @@ from app.retrieval import SQLiteEvidenceRetriever
 
 
 def _route_after_authorize(state: EvidenceRunState) -> str:
-    return "terminal" if state["code"] == "denied" else "retrieve"
+    return "terminal" if state["code"] in {"denied", "cancelled"} else "retrieve"
 
 
 def build_evidence_graph(
     retriever: SQLiteEvidenceRetriever,
     scope: Callable[..., set[str]],
     *,
+    repository: EvidenceRunRepository,
     checkpointer: SqliteSaver | None = None,
 ) -> Any:
     """Build the authorize -> retrieve -> terminal evidence graph."""
 
     async def _authorize_node(state: EvidenceRunState) -> EvidenceRunState:
         """Reauthorize against the caller-supplied scope. Deny-by-default."""
+        cancelled = await asyncio.to_thread(repository.is_cancelled, state["run_id"])
+        if cancelled:
+            return {"code": "cancelled", "error": None, "evidence": ()}
         allowed = await asyncio.to_thread(
             scope,
             tenant_id=state["tenant_id"],
@@ -60,6 +64,8 @@ def build_evidence_graph(
 
     async def _retrieve_node(state: EvidenceRunState) -> EvidenceRunState:
         """Real lexical retrieval over the local SQLite FTS5 index."""
+        if await asyncio.to_thread(repository.is_cancelled, state["run_id"]):
+            return {"code": "cancelled", "error": None, "evidence": ()}
         try:
             evidence = await asyncio.to_thread(
                 retriever.retrieve,
@@ -71,12 +77,14 @@ def build_evidence_graph(
                 answer_cache=state["answer_cache"],
                 top_k=5,
             )
-        except Exception as error:  # noqa: BLE001 - normalize retrieval failures for bounded retry
+        except Exception:  # noqa: BLE001 - return no exception text to clients or persisted runs
             return {
                 "code": "failed",
-                "error": f"retrieval failed: {type(error).__name__}: {error}",
+                "error": "retrieval failed; consult redacted server logs",
                 "evidence": (),
             }
+        if await asyncio.to_thread(repository.is_cancelled, state["run_id"]):
+            return {"code": "cancelled", "error": None, "evidence": ()}
         return {
             "code": "retrieved",
             "error": None,
@@ -85,7 +93,7 @@ def build_evidence_graph(
 
     def _terminal_node(state: EvidenceRunState) -> EvidenceRunState:
         """Assemble the terminal result from the retrieved evidence."""
-        code = "completed" if state["code"] != "denied" else "denied"
+        code = state["code"] if state["code"] in {"denied", "cancelled", "failed"} else "completed"
         return {
             "code": code,
             "evidence": state.get("evidence", ()),
@@ -129,6 +137,7 @@ class EvidenceRunner:
             graph = build_evidence_graph(
                 retriever=retriever,
                 scope=scope,
+                repository=repository,
                 checkpointer=checkpointer,
             )
         self._graph = graph
