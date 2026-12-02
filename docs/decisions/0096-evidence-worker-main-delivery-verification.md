@@ -1,0 +1,11 @@
+# Decision/run record 0096 — Evidence worker delivery verification
+
+- **Date:** 2026-12-03 (IST)
+- **Goal:** Verify delivery of decision 0095's local evidence-worker milestone.
+- **Context:** The user's selected writable checkout is `E:\RefundFlow-cron-main` on `main`; the separate detached checkout and its owner artifacts remain untouched. This run is limited to local demo reliability and does not claim the full enterprise application or a public deployment is complete.
+- **Decision / result:** Delivered the worker slice in implementation commit `529c2451420be17ef2b829b394d37e82197fab53`. Direct push to `origin/main` succeeded. Readback confirmed remote `main` matched this SHA before this verification record was added.
+- **Files:** See decision 0095 for implementation and test files. This record captures only the delivery evidence; no application dependencies or secrets changed.
+- **Local checks:** From `E:\RefundFlow-cron-main` using `E:\refundflow\.venv\Scripts\python.exe`: `pytest tests/test_evidence_runs.py -q --disable-warnings` (15 passed); `pytest -q --disable-warnings` (258 passed); `ruff check app tests`; `python -m compileall -q app tests`; `python -m pip check`; `git diff --cached --check` (clean before commit).
+- **Remote CI:** Run 46959342257 completed successfully on the implementation SHA; all four configured Python/platform jobs passed. CI emitted non-failing `Event loop is closed` annotations in teardown; local pytest also emits existing async fixture/lifecycle warnings.
+- **Security / artifact review:** Simulated refunds only; no real refund, external customer contact, secrets, or public deployment. Worker remains single-process and local/loopback. Worker/retrieval exception text is normalized before persistence/client exposure; focused tests cover retry/recovery/cancellation/readiness behavior. Production identity and multi-instance operation are not implemented.
+- **Next:** Deliver Docker/Compose with non-root runtime, writable persistent data, health/restart checks and deployment instructions; then evaluate production OIDC and durable multi-instance storage. Current project remains a locally demonstrable milestone, not a production deployment package.
