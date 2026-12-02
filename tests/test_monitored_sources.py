@@ -17,7 +17,7 @@ SOURCE_ID = "refundflow-opportunity"
 FIRST_OBSERVED = "1909139beb6ca77b"
 # The tracked source advanced again; the freshest observed revision is pinned
 # here and must be read back through the authenticated readout endpoint.
-FRESH_OBSERVED = "36cf4d94e4b62215"
+FRESH_OBSERVED = "2a9f069d0eb2639b"
 
 
 def _write(db: Path, observed_hash: str, observed_at: str | None = None) -> None:
