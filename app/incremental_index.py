@@ -29,6 +29,7 @@ class IndexedChunk:
     department_id: str
     section_id: str
     text: str
+    rank_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -306,7 +307,7 @@ class SQLitePolicyIndex:
             try:
                 rows = db.execute(
                     """SELECT c.chunk_id, c.policy_id, c.version, c.department_id,
-                        c.section_id, c.body
+                        c.section_id, c.body, bm25(policy_chunks_fts) AS rank_score
                     FROM policy_chunks_fts f JOIN policy_chunks c ON c.chunk_id=f.chunk_id
                     WHERE policy_chunks_fts MATCH ? AND c.department_id=? AND c.active=1
                         AND (? IS NULL OR c.policy_id=?)
@@ -326,6 +327,7 @@ class SQLitePolicyIndex:
                 row["department_id"],
                 row["section_id"],
                 row["body"],
+                float(row["rank_score"]),
             )
             for row in rows
         ]

@@ -36,6 +36,7 @@ class PolicyEvidence:
     effective_from: str
     effective_to: str | None
     citation: str
+    rank_score: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -53,6 +54,7 @@ class PolicyEvidence:
             "effective_from": self.effective_from,
             "effective_to": self.effective_to,
             "citation": self.citation,
+            "rank_score": self.rank_score,
         }
 
 
@@ -205,6 +207,7 @@ class SQLiteEvidenceRetriever:
                     effective_from=record["effective_from"],
                     effective_to=record.get("effective_to"),
                     citation=f"{chunk.policy_id}@{chunk.version}#{chunk.section_id}",
+                    rank_score=chunk.rank_score,
                 )
             )
             if len(evidence) >= top_k:

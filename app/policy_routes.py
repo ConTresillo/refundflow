@@ -15,6 +15,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.chunking import chunk_words, validate_chunking_config
 from app.dev_sessions import DevelopmentSession
 from app.policy_change_service import PolicyChangeError, PolicyChangeService
 
@@ -30,6 +31,17 @@ class PolicyDraftRequest(BaseModel):
     effective_from: str = Field(min_length=10, max_length=10)
     effective_to: str | None = Field(default=None, max_length=10)
     excerpts: list[str] = Field(min_length=1, max_length=20)
+    chunk_size_words: int | None = Field(default=None, ge=8, le=128)
+    chunk_overlap_words: int = Field(default=0, ge=0, le=32)
+
+
+RAG_LAB_HTML = r'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="__CSRF__"><title>RefundFlow · RAG Lab</title>
+<style>:root{--ink:#1d2433;--muted:#667084;--line:#e6e7ed;--paper:#fff;--canvas:#f6f5f2;--nav:#182033;--accent:#ef684c;--mint:#dff2e9}*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.5 Inter,system-ui,Segoe UI,sans-serif}.shell{min-height:100vh;display:grid;grid-template-columns:220px 1fr}aside{background:var(--nav);color:#fff;padding:25px 18px}.brand{font-size:19px;font-weight:750;margin:0 0 30px}.brand b{color:#ff987f}nav a{display:block;color:#c4cad5;padding:10px;text-decoration:none;border-radius:8px}nav a.active{background:#ffffff18;color:white}main{max-width:1260px;padding:38px clamp(20px,4vw,58px);margin:auto;width:100%}.top{display:flex;justify-content:space-between;align-items:center}.badge{border-radius:99px;background:#e6f5ec;color:#267251;padding:7px 12px;font-size:12px;font-weight:700}.eyebrow{color:#c94b35;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase}h1{font-size:35px;letter-spacing:-1px;margin:5px 0}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:22px}.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 10px 30px #24304a0a}.wide{grid-column:1/-1}.controls{display:flex;gap:12px;align-items:end;flex-wrap:wrap}label{font-size:12px;font-weight:700;display:block;margin:10px 0 5px}input,textarea,button{font:inherit}input,textarea{border:1px solid #d8dce4;border-radius:8px;padding:10px;background:white}textarea{width:100%;min-height:148px;resize:vertical;line-height:1.6}button{border:0;border-radius:8px;background:var(--accent);color:white;padding:10px 15px;font-weight:700;cursor:pointer}button.secondary{background:#edf0f5;color:#263247}.chunks{display:grid;gap:9px}.chunk{border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff}.chunk small{color:var(--muted)}.chunk p{margin:6px 0 0}.flow{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}.node{padding:10px 12px;border-radius:9px;background:#f1f2f6;flex:1;min-width:110px;font-size:12px}.node.real{background:#e6f5ec;border:1px solid #bfe4ce}.node.skip{background:#fff4e7;border:1px solid #f1d3a7}.arrow{align-self:center;color:#9299a7}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f7f8fa;border-radius:8px;padding:12px}.status{min-height:24px;color:#536078}@media(max-width:800px){.shell{grid-template-columns:1fr}aside{padding:13px 18px}nav{display:flex;gap:8px}.grid{grid-template-columns:1fr}.wide{grid-column:auto}}</style></head><body><div class="shell"><aside><div class="brand"><b>◈</b> RefundFlow</div><nav><a href="/">Overview</a><a href="/evidence">Evidence explorer</a><a class="active" href="/rag-lab">RAG lab</a><a href="/policies">Policy desk</a></nav><p class="muted" style="color:#aab2c1;margin-top:34px">LOCAL SIMULATION<br>SQLite · FTS5</p></aside><main><div class="top"><div><div class="eyebrow">Retrieval workbench</div><h1>See how policy becomes evidence.</h1><div class="muted">Change chunk boundaries, publish a version, then inspect real permission-scoped retrieval.</div></div><span class="badge">● Deterministic local mode</span></div>
+<section class="card wide" style="margin-top:22px"><div class="eyebrow">HLD · data path</div><div class="flow" style="margin-top:12px"><div class="node">Policy text<br>synthetic sample</div><span class="arrow">→</span><div class="node real">Normalize + chunk<br>live preview</div><span class="arrow">→</span><div class="node skip">Embedding model<br>not configured</div><span class="arrow">→</span><div class="node real">SQLite FTS5<br>real local index</div><span class="arrow">→</span><div class="node real">ACL + BM25<br>ranked passages</div><span class="arrow">→</span><div class="node skip">LLM answer<br>not configured</div></div><p class="muted">Green stages run locally. Amber stages are intentionally unavailable; this lab never fabricates embeddings or model answers.</p></section>
+<div class="grid"><section class="card"><div class="eyebrow">01 · Chunk boundaries</div><label for="source">Sample policy text</label><textarea id="source">Refund requests must include the original order number. A purchase receipt is required for every refund request. Billing reviews eligible claims within five business days. Approved refunds return to the original payment method.</textarea><div class="controls"><div><label>Chunk size · words</label><input id="size" type="number" min="8" max="128" value="16"></div><div><label>Overlap · words</label><input id="overlap" type="number" min="0" max="8" value="3"></div><button id="preview">Preview chunks</button></div><p class="muted" id="previewmeta">Word-window preview; preview does not write to the index.</p><div class="chunks" id="chunks"></div></section>
+<section class="card"><div class="eyebrow">02 · Low-level trace</div><h2>What happens on a query?</h2><ol><li>Resolve signed-in demo identity and current document grants.</li><li>Filter allowed policy IDs before FTS5 ranking.</li><li>Run local lexical match; BM25 rank is lower-is-stronger.</li><li>Recheck catalog version/date and attach citation metadata.</li><li>Return an evidence packet; answer generation is unconfigured.</li></ol><label for="department">Department scope</label><select id="department" style="width:100%"><option value="billing">Billing</option><option value="support">Support</option><option value="shipping">Shipping</option><option value="risk">Risk</option></select><label for="query">Question or search terms</label><input id="query" style="width:100%" value="refund receipt order"><button id="search" style="margin-top:10px">Run authorized retrieval</button><div id="results" class="chunks" style="margin-top:12px"></div></section>
+<section class="card wide"><div class="eyebrow">03 · Versioned indexing</div><h2>Apply settings to a real policy snapshot</h2><p class="muted">Use the Policy desk to create a draft with the chunk size and overlap shown here, review its exact diff, and publish. The app writes a versioned SQLite FTS5 snapshot; the policy desk verifies the active chunks. Then rerun retrieval above.</p><a href="/policies">Open the Policy desk →</a><p class="status" id="status" role="status" aria-live="polite"></p></section></div></main></div>
+<script>const csrf=document.querySelector('meta[name="csrf-token"]').content;const $=id=>document.getElementById(id);async function api(path,opts={}){const headers=new Headers(opts.headers||{});headers.set('X-CSRF-Token',csrf);headers.set('Content-Type','application/json');const r=await fetch(path,{...opts,headers,credentials:'same-origin'});const b=await r.json();if(!r.ok)throw Error(b.detail||`HTTP ${r.status}`);return b}function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}$('preview').onclick=async()=>{try{const data=await api('/api/rag-lab/chunk-preview',{method:'POST',body:JSON.stringify({text:$('source').value,size_words:Number($('size').value),overlap_words:Number($('overlap').value)})});$('previewmeta').textContent=`${data.word_count} words · ${data.chunks.length} chunks · overlap ${data.overlap_words} words · no index mutation`;$('chunks').innerHTML=data.chunks.map(c=>`<article class="chunk"><small>Chunk ${c.ordinal} · words ${c.word_start+1}–${c.word_end} · ${c.overlap_words} overlap words</small><p>${esc(c.text)}</p></article>`).join('')}catch(e){$('previewmeta').textContent=e.message}};$('search').onclick=async()=>{try{const u=new URLSearchParams({query:$('query').value,department_id:$('department').value,as_of:new Date().toISOString().slice(0,10),top_k:'5'});const data=await api(`/api/policy-search?${u}`,{method:'GET'});$('results').innerHTML=data.map((c,i)=>`<article class="chunk"><small>Rank ${i+1} · BM25 ${Number(c.rank_score).toFixed(4)} (lower is stronger) · ${esc(c.citation||'policy citation')}</small><p>${esc(c.text)}</p></article>`).join('')||'<p class="muted">No authorized matching evidence.</p>'}catch(e){$('results').textContent=e.message}};$('preview').click();</script></body></html>'''
 
 
 class DraftReviewRequest(BaseModel):
@@ -216,9 +228,10 @@ POLICY_LAB_HTML = r"""<!doctype html>
   </section>
   <section>
     <h2>Propose a controlled new version</h2>
-    <p>Only title, effective dates, and clauses are editable here. Policy ID, department, and provenance stay fixed. A draft does not change the active catalog or RAG index.</p>
+    <p>Title, effective dates, clauses, and optional word-window settings are editable. Policy ID, department, and provenance stay fixed. A draft does not change the active catalog or RAG index.</p>
     <div class="row"><div><label for="new-version">New immutable version</label><input id="new-version" required maxlength="32" placeholder="e.g. 1.1"></div><div><label for="title">Title</label><input id="title" required maxlength="200"></div></div>
     <div class="row"><div><label for="effective-from">Effective from (ISO date)</label><input id="effective-from" type="date" required></div><div><label for="effective-to">Effective to (optional)</label><input id="effective-to" type="date"></div></div>
+    <div class="row"><div><label for="chunk-size">Chunk size (words, optional)</label><input id="chunk-size" type="number" min="8" max="128" value="16"></div><div><label for="chunk-overlap">Chunk overlap (words)</label><input id="chunk-overlap" type="number" min="0" max="8" value="3"></div></div>
     <label for="excerpts">Policy clauses (separate clauses with a blank line)</label><textarea id="excerpts" required></textarea>
     <button id="draft">Create draft and show exact diff</button>
   </section>
@@ -281,7 +294,7 @@ policySelect.addEventListener('change',renderSnapshot);
 document.getElementById('draft').addEventListener('click',async()=>{
   try{
     const item=selected();const expires=document.getElementById('effective-to').value;
-    currentDraft=await api('/api/policy-drafts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({policy_id:item.policy_id,expected_version:item.version,expected_hash:item.content_hash,new_version:document.getElementById('new-version').value.trim(),title:document.getElementById('title').value,effective_from:document.getElementById('effective-from').value,effective_to:expires||null,excerpts:document.getElementById('excerpts').value.split(/\n\s*\n/).map(value=>value.trim()).filter(Boolean)})});
+    currentDraft=await api('/api/policy-drafts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({policy_id:item.policy_id,expected_version:item.version,expected_hash:item.content_hash,new_version:document.getElementById('new-version').value.trim(),title:document.getElementById('title').value,effective_from:document.getElementById('effective-from').value,effective_to:expires||null,excerpts:document.getElementById('excerpts').value.split(/\n\s*\n/).map(value=>value.trim()).filter(Boolean),chunk_size_words:Number(document.getElementById('chunk-size').value),chunk_overlap_words:Number(document.getElementById('chunk-overlap').value)})});
     document.getElementById('draft-panel').hidden=false;document.getElementById('draft-meta').textContent=`Draft ${currentDraft.draft_id}: ${currentDraft.base_version} → ${currentDraft.new_version}; not yet active.`;document.getElementById('diff').textContent=currentDraft.diff;document.getElementById('publish-report').textContent='';document.getElementById('publish').disabled=true;setStatus('Draft saved. Active RAG is unchanged until you review and publish.');
   }catch(error){setStatus(error.message);}
 });
@@ -364,6 +377,37 @@ def register_policy_routes(
             "__CSRF__", html.escape(session.csrf_token, quote=True)
         )
         return HTMLResponse(content, headers={"Cache-Control": "no-store"})
+
+    @app.get("/rag-lab", response_class=HTMLResponse)
+    def rag_lab_page(request: Request) -> HTMLResponse:
+        current_identity(request)
+        session = request_session(request)
+        if session is None:
+            raise HTTPException(status_code=401, detail="Sign-in required")
+        content = RAG_LAB_HTML.replace("__CSRF__", html.escape(session.csrf_token, quote=True))
+        return HTMLResponse(content, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag-lab/chunk-preview")
+    def rag_chunk_preview(
+        request: Request,
+        payload: dict[str, Any],
+        x_csrf_token: Annotated[str | None, Header()] = None,
+    ) -> JSONResponse:
+        authorize_mutation(request, x_csrf_token)
+        text = payload.get("text")
+        if not isinstance(text, str) or len(text) > 20000:
+            raise HTTPException(status_code=422, detail="text must be at most 20000 characters")
+        try:
+            config = validate_chunking_config(payload.get("size_words"), payload.get("overlap_words"))
+        except (TypeError, ValueError) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        words = text.split()
+        chunks = chunk_words(text, config)
+        return JSONResponse({
+            "word_count": len(words), "size_words": config.size_words,
+            "overlap_words": config.overlap_words,
+            "chunks": [item.__dict__ for item in chunks],
+        }, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/policies/{policy_id}/pdf")
     async def upload_policy_pdf(

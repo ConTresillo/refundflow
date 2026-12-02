@@ -120,6 +120,10 @@ Planned selection filters department/policy scope, active status, `effective_fro
 
 ## Parsing, ingestion, retrieval
 
+### Current RAG lab data path
+
+The `/api/rag-lab/chunk-preview` endpoint uses `app.chunking`'s `word-window-v1`: whitespace-tokenized windows with validated size (8–128 words) and overlap (0–32, bounded to half the window). Preview returns each word range and does not write the database. `PolicyChangeService.create_draft` stores the selected strategy/size/overlap in the versioned record; the exact diff includes configuration changes. `PolicyIngestionService.chunks_for_record` applies the same function during publication, assigns stable section IDs per window, and `SQLitePolicyIndex` reconciles those chunks transactionally into FTS5. Search selects SQLite FTS5 `bm25()` as `rank_score` (lower is stronger), then the retriever joins the current catalog and emits citations. The demo identity authorization filter still runs before search. No embedding provider or answer model participates in this path.
+
 Current source is curated synthetic JSON; no network fetch. Validate stable ID, department, version/status/dates, provenance/license and hash. Planned normalization (Unicode NFC, line endings, whitespace preserving headings) records parser/chunker revision. Parser contract `parse(source_ref, media_type) -> NormalizedDocument`, initially JSON/plain text. Docling LangChain loader supports PDF/DOCX/PPTX/HTML and chunk/Markdown export, but is not installed/selected; runtime/model/resource cost requires format need, license/security/compatibility review and offline fixtures.[6]
 
 ```mermaid

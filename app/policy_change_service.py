@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from app.chunking import validate_chunking_config
 from app.incremental_index import SQLitePolicyIndex
 from app.policies import compute_content_hash, load_registry
 from app.policy_catalog import PolicyCatalog
@@ -38,7 +39,7 @@ class PolicyChangeService:
 
     _POLICY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
     _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,31}$")
-    _EDITABLE_FIELDS = ("title", "effective_from", "effective_to", "excerpts")
+    _EDITABLE_FIELDS = ("title", "effective_from", "effective_to", "excerpts", "chunking")
 
     def __init__(
         self,
@@ -170,6 +171,10 @@ class PolicyChangeService:
                 lines.append(
                     f"{field}: {old_record.get(field)!r} -> {new_record.get(field)!r}"
                 )
+        if old_record.get("chunking") != new_record.get("chunking"):
+            lines.append(
+                f"chunking: {old_record.get('chunking')!r} -> {new_record.get('chunking')!r}"
+            )
         lines.extend(
             difflib.unified_diff(
                 old_record.get("excerpts", []),
@@ -206,6 +211,8 @@ class PolicyChangeService:
         effective_from: str,
         effective_to: str | None,
         excerpts: list[str],
+        chunk_size_words: int | None = None,
+        chunk_overlap_words: int = 0,
     ) -> dict[str, Any]:
         """Create a durable proposal; this never changes source, catalog, or FTS."""
         source_path = self._source_path(policy_id)
@@ -226,6 +233,14 @@ class PolicyChangeService:
             )
         if sum(len(item) for item in excerpts) > 20000:
             raise PolicyChangeError("combined policy text exceeds 20000 characters")
+        if chunk_size_words is None:
+            if chunk_overlap_words != 0:
+                raise PolicyChangeError("chunk overlap requires a chunk size")
+        else:
+            try:
+                chunking = validate_chunking_config(chunk_size_words, chunk_overlap_words)
+            except (TypeError, ValueError) as error:
+                raise PolicyChangeError(str(error)) from error
         try:
             start = date.fromisoformat(effective_from)
             end = date.fromisoformat(effective_to) if effective_to else None
@@ -281,6 +296,12 @@ class PolicyChangeService:
                 "excerpts": [item.strip() for item in excerpts],
             }
         )
+        if chunk_size_words is not None:
+            proposed["chunking"] = {
+                "strategy": "word-window-v1",
+                "size_words": chunking.size_words,
+                "overlap_words": chunking.overlap_words,
+            }
         changed_fields = [
             field
             for field in self._EDITABLE_FIELDS
@@ -622,6 +643,7 @@ class PolicyChangeService:
                     "effective_to": record.get("effective_to"),
                     "content_hash": record["content_hash"],
                     "excerpts": record["excerpts"],
+                    "chunking": record.get("chunking"),
                     "outcome": outcomes.get(policy_id, "active"),
                     "source_state": source_state,
                     "source_diff": source_diff,
@@ -839,6 +861,7 @@ class PolicyChangeService:
                 "section_id": item.section_id,
                 "text": item.text,
                 "citation": item.citation,
+                "rank_score": item.rank_score,
                 "content_hash": item.content_hash,
                 "source_name": item.source_name,
                 "effective_from": item.effective_from,

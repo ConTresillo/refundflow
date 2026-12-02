@@ -1,6 +1,6 @@
 # RefundFlow local demo (Phase 1)
 
-This slice provides a visible FastAPI page and a development-only identity selector. It does **not** implement OIDC, production authentication, RBAC, document authorization, or RAG access controls.
+This local demo provides a visible FastAPI UI and a development-only identity selector. It does **not** implement OIDC or production authentication. Permission-scoped RAG is exercised against local synthetic grants, but those demo identities are not a production trust boundary.
 
 ## Run on Windows
 
@@ -33,6 +33,8 @@ set REFUNDFLOW_DATA_DIR=E:/RefundFlowData
 ```
 
 Use an appropriate non-C: data path for `REFUNDFLOW_DATA_DIR`; omit it to use the repository-local `var` directory. Open <http://127.0.0.1:8000>, choose a seeded identity, then select **Open the local Policy Change Lab** or visit `/policies`. Choose a policy and propose a new version. Creating a draft does not change the current version. Inspect the diff, acknowledge that exact diff, then publish. The result page reports the catalog/index counts and confirms that the active SQLite chunks and FTS rows match the reviewed version. Search terms from the new clause to verify citations and evidence.
+
+Open <http://127.0.0.1:8000/rag-lab> for the RAG workbench. The live preview uses deterministic whitespace word windows with adjustable size/overlap and shows exact word ranges. In `/policies`, use the same chunk settings on a reviewed new version; publishing writes the versioned chunks into SQLite FTS5. Retrieval is permission-scoped lexical search and displays actual BM25 ranks and citations. Embeddings and generated answers are labeled unconfigured; the workbench does not pretend either ran. User-uploaded local text is preview-only until added to a reviewed policy draft. The simulation remains loopback-only.
 
 Published versions and drafts persist under the configured workspace and are not overwritten on restart. Do not edit workspace policy JSON directly: source drift is reported and not silently synchronized. No scheduled activation, withdrawal/expiry UI, explicit rollback, vector search, answer-generating LLM, enterprise IAM, or production authorization is included. The review step demonstrates operator confirmation, not a multi-person approval control. Keep the server loopback-only; never expose the lab publicly.
 

@@ -205,3 +205,43 @@ def test_failed_publication_restores_source_and_keeps_prior_rag_snapshot(tmp_pat
     )
     assert service.history()[0]["status"] == "failed"
     assert service.history()[0]["source_restored"] is True
+
+
+def test_reviewed_chunk_settings_drive_the_published_fts_snapshot(tmp_path):
+    _, _, catalog, index, _, service = make_service(tmp_path)
+    policy = next(item for item in service.list_policies() if item["policy_id"] == "billing-refunds")
+    excerpt = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen"
+
+    draft = service.create_draft(
+        policy_id="billing-refunds",
+        expected_version=policy["version"],
+        expected_hash=policy["content_hash"],
+        new_version="2.0",
+        title=policy["title"],
+        effective_from="2026-06-02",
+        effective_to=None,
+        excerpts=[excerpt],
+        chunk_size_words=8,
+        chunk_overlap_words=2,
+    )
+    assert draft["proposed_record"]["chunking"] == {
+        "strategy": "word-window-v1",
+        "size_words": 8,
+        "overlap_words": 2,
+    }
+    chunks = PolicyIngestionService.chunks_for_record(draft["proposed_record"])
+    assert [item["text"] for item in chunks] == [
+        "one two three four five six seven eight",
+        "seven eight nine ten eleven twelve thirteen fourteen",
+        "thirteen fourteen fifteen sixteen seventeen",
+    ]
+
+    service.review_draft(draft["draft_id"], diff_hash=draft["diff_hash"])
+    report = service.publish_draft(draft["draft_id"])
+    assert report["index_reflected"] is True
+    assert report["counts"]["chunks_processed"] == 3
+    assert catalog.current("billing-refunds")["chunking"]["size_words"] == 8
+    assert [
+        item.text
+        for item in index.search("fifteen", department_id="billing", policy_id="billing-refunds")
+    ] == ["thirteen fourteen fifteen sixteen seventeen"]

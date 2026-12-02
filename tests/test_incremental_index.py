@@ -154,9 +154,11 @@ def test_changed_chunk_retires_old_content_for_same_policy_version(tmp_path):
     assert new_result.retired == 1
     assert old_result.chunks[0].chunk_id != new_result.chunks[0].chunk_id
     assert index.search("legacyphrase", department_id="billing") == []
-    assert index.search("replacementphrase", department_id="billing") == list(
-        new_result.chunks
-    )
+    found = index.search("replacementphrase", department_id="billing")
+    assert [(item.chunk_id, item.text) for item in found] == [
+        (item.chunk_id, item.text) for item in new_result.chunks
+    ]
+    assert found[0].rank_score is not None
 
 
 def test_empty_complete_snapshot_retires_deleted_version(tmp_path):

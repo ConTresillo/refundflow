@@ -457,6 +457,7 @@ p[role="alert"]{background:#fff4d2;padding:.75rem;border-radius:8px}
                 + "</dd></dl>"
                 + (
                     '<p><a href="/evidence">Open the Evidence Explorer</a></p>'
+                    '<p><a href="/rag-lab">Open the RAG Lab</a></p>'
                     '<p><a href="/policies">Open the local Policy Change Lab</a></p>'
                     if policy_service is not None
                     else ""

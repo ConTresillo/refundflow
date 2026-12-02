@@ -10,6 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from app.chunking import chunk_words, validate_chunking_config
 from app.document_parsers import (
     DocumentParseError,
     ParsedSection,
@@ -61,17 +62,38 @@ class PolicyIngestionService:
     @staticmethod
     def chunks_for_record(record: dict[str, Any]) -> list[ChunkInput]:
         chunks: list[ChunkInput] = []
+        raw_config = record.get("chunking")
+        config = None
+        if raw_config is not None:
+            if not isinstance(raw_config, dict) or raw_config.get("strategy") != "word-window-v1":
+                raise ValueError("unsupported policy chunking configuration")
+            config = validate_chunking_config(
+                raw_config.get("size_words"), raw_config.get("overlap_words")
+            )
         for excerpt in record["excerpts"]:
             body = " ".join(excerpt.split())
             digest = hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
-            chunks.append(
+            segments = chunk_words(body, config) if config is not None else ()
+            if config is None:
+                chunks.append(
+                    {
+                        "policy_id": record["id"],
+                        "version": record["version"],
+                        "department_id": record["department_id"],
+                        "section_id": f"excerpt-{digest}",
+                        "text": body,
+                    }
+                )
+                continue
+            chunks.extend(
                 {
                     "policy_id": record["id"],
                     "version": record["version"],
                     "department_id": record["department_id"],
-                    "section_id": f"excerpt-{digest}",
-                    "text": body,
+                    "section_id": f"excerpt-{digest}:chunk-{segment.ordinal:04d}",
+                    "text": segment.text,
                 }
+                for segment in segments
             )
         return chunks
 
